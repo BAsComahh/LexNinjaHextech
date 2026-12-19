@@ -1,0 +1,12 @@
+/obj/
+/bin/
+/dist/
+/dist-smoke/
+/.inspect/
+/assets/.godot/
+/workshop/content/*.dll
+/workshop/content/*.pck
+/workshop/content/*.pdb
+/workshop/previews/*.png
+/promo/
+__pycache__/

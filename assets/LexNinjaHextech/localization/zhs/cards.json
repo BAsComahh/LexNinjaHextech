@@ -1,0 +1,6 @@
+{
+  "LEX_NINJA_HEXTECH_CARD_HEXTECH_SHE_BU_JIN.title": "射不尽",
+  "LEX_NINJA_HEXTECH_CARD_HEXTECH_SHE_BU_JIN.description": "获得{HextechPeaShooterPower:diff()}层[gold]豌豆射手[/gold]，将所有[gold]僵尸[/gold]层数转化为[gold]豌豆射手[/gold]（射不尽形态下两者共享层数并同时增加）。立即射击，每层造成2点伤害。",
+  "LEX_NINJA_HEXTECH_CARD_HEXTECH_OH_ZOMBIE.title": "哦Zombie",
+  "LEX_NINJA_HEXTECH_CARD_HEXTECH_OH_ZOMBIE.description": "获得{HextechZombiePower:diff()}层[gold]僵尸[/gold]，将所有[gold]豌豆射手[/gold]层数转化为[gold]僵尸[/gold]（射不尽形态下两者共享层数并同时增加）。每层给予你2点[gold]格挡[/gold]。"
+}

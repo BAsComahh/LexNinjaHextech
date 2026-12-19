@@ -1,0 +1,6 @@
+{
+  "LEX_NINJA_HEXTECH_CARD_HEXTECH_SHE_BU_JIN.title": "Endless Peas",
+  "LEX_NINJA_HEXTECH_CARD_HEXTECH_SHE_BU_JIN.description": "Gain {HextechPeaShooterPower:diff()} [gold]Peashooters[/gold] and convert all [gold]Zombie[/gold] stacks into [gold]Peashooters[/gold] (with Endless Pea Form, both share stacks and increase together). Fire immediately for 2 damage per Peashooter.",
+  "LEX_NINJA_HEXTECH_CARD_HEXTECH_OH_ZOMBIE.title": "Oh, Zombie",
+  "LEX_NINJA_HEXTECH_CARD_HEXTECH_OH_ZOMBIE.description": "Gain {HextechZombiePower:diff()} [gold]Zombies[/gold] and convert all [gold]Peashooter[/gold] stacks into [gold]Zombies[/gold] (with Endless Pea Form, both share stacks and increase together). Gain 2 [gold]Block[/gold] per Zombie."
+}

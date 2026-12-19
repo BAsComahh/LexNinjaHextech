@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath Condition="'$(HextechSmokeTest)' == 'true'">dist-smoke/</OutputPath>
+    <OutputPath Condition="'$(HextechSmokeTest)' != 'true'">dist/</OutputPath>
+    <IntermediateOutputPath Condition="'$(HextechSmokeTest)' == 'true'">obj/smoke/</IntermediateOutputPath>
+    <DefineConstants Condition="'$(HextechSmokeTest)' == 'true'">$(DefineConstants);HEXTECH_SMOKE_TEST</DefineConstants>
+    <SteamApps Condition="'$(SteamApps)' == ''">D:/steam/steamapps</SteamApps>
+    <WorkshopDir>$(SteamApps)/workshop/content/2868840</WorkshopDir>
+    <GameData>$(SteamApps)/common/Slay the Spire 2/data_sts2_windows_x86_64</GameData>
+    <RitsuDir>$(WorkshopDir)/3747602295</RitsuDir>
+    <RitsuLibReferenceTarget>0.114.0</RitsuLibReferenceTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove=".inspect/**/*.cs;dist/**/*.cs;dist-smoke/**/*.cs" />
+    <Reference Include="sts2" HintPath="$(GameData)/sts2.dll" Private="false" />
+    <Reference Include="GodotSharp" HintPath="$(GameData)/GodotSharp.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(GameData)/0Harmony.dll" Private="false" />
+    <Reference Include="LexNinja2" HintPath="$(WorkshopDir)/3747530622/LexNinja2.dll" Private="false" />
+    <Reference Include="HextechRunes" HintPath="$(WorkshopDir)/3747501308/lib/0.114.0/HextechRunes.dll" Private="false" />
+  </ItemGroup>
+  <Import Project="$(RitsuDir)/RitsuLib.References.props" />
+</Project>
