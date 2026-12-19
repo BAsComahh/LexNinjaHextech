@@ -6,9 +6,12 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Rooms;
+using STS2RitsuLib.Combat.SecondaryResources;
 using LexCharacter = LexNinja2.LexNinja2Code.Character.LexNinja2;
 
 namespace LexNinjaHextech;
@@ -184,4 +187,100 @@ public sealed class ScareFormUpgradeRune : AutoPlayFormsAtCombatStartRuneBase<Sc
     protected override string BigIconPath => PackedIconPath;
 
     protected override bool IsAvailableForCharacter(Player player) => player.Character is LexCharacter;
+}
+
+public sealed class RewindNinjutsuRune : LexHextechRelicBase
+{
+    private sealed record Entry(CardModel Dupe, Creature? Target, int KelaX);
+
+    private List<Entry> _recorded = [];
+    private bool _recordingOpen;
+    private Entry? _activeReplay;
+
+    protected override string HextechIconFile => "ultimateRefreshRune.png";
+    public override bool ShowCounter => _recorded.Count > 0;
+    public override int DisplayAmount => _recorded.Count;
+
+    protected override void DeepCloneFields()
+    {
+        base.DeepCloneFields();
+        _recorded = [];
+    }
+
+    public override Task BeforeCombatStart() => ResetRecording();
+    public override Task AfterCombatEnd(CombatRoom room) => ResetRecording();
+
+    public override Task BeforeSideTurnStart(PlayerChoiceContext context, CombatSide side, ICombatState combatState) =>
+        side == Owner.Creature.Side ? ResetRecording(open: true) : Task.CompletedTask;
+
+    private Task ResetRecording(bool open = false)
+    {
+        _recorded.Clear();
+        _recordingOpen = open;
+        _activeReplay = null;
+        UpdateCounter();
+        return Task.CompletedTask;
+    }
+
+    private void UpdateCounter()
+    {
+        Status = ShowCounter ? RelicStatus.Active : RelicStatus.Normal;
+        InvokeDisplayAmountChanged();
+    }
+
+    public override Task BeforeCardPlayed(CardPlay play)
+    {
+        if (_recordingOpen && play.Card.Owner == Owner && play.IsFirstInSeries
+            && play.SecondaryResources().Activated("renShu"))
+        {
+            _recorded.Add(new Entry(play.Card.CreateDupe(Owner), play.Target, play.SecondaryResources().Value(LexKela.Id)));
+            UpdateCounter();
+        }
+        return Task.CompletedTask;
+    }
+
+    internal int? ReplayX(CardModel card) =>
+        _activeReplay is { } entry && ReferenceEquals(card, entry.Dupe) ? entry.KelaX : null;
+
+    public override async Task BeforeTurnEnd(PlayerChoiceContext context, CombatSide side)
+    {
+        if (side != Owner.Creature.Side || !_recordingOpen || _recorded.Count == 0)
+            return;
+
+        var entries = _recorded.ToArray();
+        _recorded.Clear();
+        _recordingOpen = false;
+        UpdateCounter();
+        if (!Owner.Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || Owner.Creature.CombatState is not { } combat)
+            return;
+
+        Flash();
+        using var reverse = LexHextechAudio.BeginReverseScope();
+        for (int i = entries.Length - 1; i >= 0; i--)
+        {
+            if (!Owner.Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+                break;
+
+            var entry = entries[i];
+            var target = entry.Dupe.TargetType switch
+            {
+                TargetType.AnyEnemy when entry.Target is { IsAlive: true, IsHittable: true } enemy
+                    && combat.HittableEnemies.Contains(enemy) => enemy,
+                TargetType.AnyAlly when entry.Target is { IsAlive: true, IsPlayer: true } ally
+                    && ally != Owner.Creature && combat.Allies.Contains(ally) => ally,
+                _ => null
+            };
+            _activeReplay = entry;
+            try
+            {
+                await CardCmd.AutoPlay(context, entry.Dupe, target);
+            }
+            finally
+            {
+                _activeReplay = null;
+                if (entry.Dupe.Pile?.IsCombatPile == true)
+                    await CardPileCmd.RemoveFromCombat(entry.Dupe, skipVisuals: true);
+            }
+        }
+    }
 }

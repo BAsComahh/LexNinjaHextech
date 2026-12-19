@@ -73,5 +73,8 @@
   "INFINITE_PEA_FORM_RUNE.flavor": "花园里都站得下。",
   "SCARE_FORM_UPGRADE_RUNE.title": "升级：受惊形态",
   "SCARE_FORM_UPGRADE_RUNE.description": "每场战斗开始时，自动打出你所有的[gold]受惊形态[/gold]。",
-  "SCARE_FORM_UPGRADE_RUNE.flavor": "还没动手，自己先吓一跳。"
+  "SCARE_FORM_UPGRADE_RUNE.flavor": "还没动手，自己先吓一跳。",
+  "REWIND_NINJUTSU_RUNE.title": "倒放忍术",
+  "REWIND_NINJUTSU_RUNE.description": "你的回合结束时，按倒序免费重新释放本回合所有触发过[gold]忍术[/gold]的牌（含随机释放的忍术，且不会再次触发倒放）。",
+  "REWIND_NINJUTSU_RUNE.flavor": "！术忍放释跳一我吓"
 }

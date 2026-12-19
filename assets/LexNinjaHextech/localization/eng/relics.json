@@ -73,5 +73,8 @@
   "INFINITE_PEA_FORM_RUNE.flavor": "The garden is big enough for both.",
   "SCARE_FORM_UPGRADE_RUNE.title": "Upgrade: Frightenlization Form",
   "SCARE_FORM_UPGRADE_RUNE.description": "At the start of each combat, automatically play all of your [gold]Frightenlization Form[/gold] cards.",
-  "SCARE_FORM_UPGRADE_RUNE.flavor": "Startled before the first move is even made."
+  "SCARE_FORM_UPGRADE_RUNE.flavor": "Startled before the first move is even made.",
+  "REWIND_NINJUTSU_RUNE.title": "Reverse Ninjutsu",
+  "REWIND_NINJUTSU_RUNE.description": "At the end of your turn, replay for free in reverse order every card that triggered [gold]Ninjutsu[/gold] this turn (including auto-played Ninjutsu; does not re-trigger itself).",
+  "REWIND_NINJUTSU_RUNE.flavor": "!ustujniN hsaelnu ,em deracS"
 }

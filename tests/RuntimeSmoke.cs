@@ -1,4 +1,5 @@
 #if HEXTECH_SMOKE_TEST
+using System.Buffers.Binary;
 using Godot;
 using HextechRunes;
 using LexNinja2.LexNinja2Code.Api;
@@ -14,6 +15,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
@@ -45,8 +47,9 @@ internal static class RuntimeSmoke
             {
                 var player = Player.CreateForNewRun<LexCharacter>(UnlockState.all, 1);
                 VerifyRegistration(player);
+                VerifyReversedAudio();
                 await VerifyCombat(tree, player);
-                Log.Info("HEXTECH SMOKE PASSED: registration, art, toggle, Harmony bindings and combat");
+                Log.Info("HEXTECH SMOKE PASSED: registration, art, toggle, Harmony bindings, reversed audio and combat");
                 tree.Quit();
             }
             catch (Exception error)
@@ -64,7 +67,7 @@ internal static class RuntimeSmoke
         var standard = Player.CreateForNewRun<Ironclad>(UnlockState.all, 2);
         var types = typeof(LexHextechRelicBase).Assembly.GetTypes()
             .Where(type => !type.IsAbstract && type.IsSubclassOf(typeof(HextechRelicBase))).ToArray();
-        Require(types.Length == 25, "Incorrect rune count");
+        Require(types.Length == 26, "Incorrect rune count");
 
         var toggle = LexHextechSettings.EasterEggToggle;
         bool previous = toggle.Read();
@@ -102,6 +105,54 @@ internal static class RuntimeSmoke
         Require(ResourceLoader.Load<Texture2D>(EasterEggAssets.TexturePath("Zombie84")) is not null, "Zombie icon");
         foreach (var clip in LexHextechAudio.AllRuneClips)
             Require(ResourceLoader.Exists(LexHextechAudio.Path(clip)), "Missing LexNinja2 audio clip: " + clip);
+    }
+
+    private static void VerifyReversedAudio()
+    {
+        Require(!LexHextechAudio.IsReversing, "Audio started reversed");
+        using (LexHextechAudio.BeginReverseScope())
+        {
+            using (LexHextechAudio.BeginReverseScope())
+                Require(LexHextechAudio.IsReversing, "Reverse scope was inactive");
+            Require(LexHextechAudio.IsReversing, "Inner scope closed the outer scope");
+        }
+        Require(!LexHextechAudio.IsReversing, "Reverse scope leaked");
+
+        int rate = (int)MathF.Round(AudioServer.GetMixRate());
+        const int frames = 5000;
+        var data = new byte[frames * 4];
+        for (int i = 0; i < frames; i++)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(i * 4), (short)(1000 + i));
+            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(i * 4 + 2), (short)(-12000 + i));
+        }
+        using var original = new AudioStreamWav
+        {
+            Format = AudioStreamWav.FormatEnum.Format16Bits, Stereo = true, MixRate = rate, Data = data
+        };
+        var wav = (AudioStreamWav)LexHextechAudio.GetReversedOrOriginal("smoke.wav", original);
+        Require(!ReferenceEquals(wav, original) && wav.Stereo && wav.MixRate == rate
+            && wav.Format == AudioStreamWav.FormatEnum.Format16Bits && wav.LoopMode == AudioStreamWav.LoopModeEnum.Disabled,
+            "Reversed clip has incorrect PCM format");
+        var pcm = wav.Data;
+        Require(pcm.Length == data.Length, $"Reversed PCM length {pcm.Length} instead of {data.Length}");
+        for (int i = 0; i < frames; i++)
+        {
+            int left = BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(i * 4));
+            int right = BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(i * 4 + 2));
+            int source = frames - i - 1;
+            Require(Math.Abs(left - (1000 + source)) <= 1 && Math.Abs(right - (-12000 + source)) <= 1,
+                $"Reversed PCM frame {i} has channels {left}, {right}");
+        }
+        Require(original.Data.SequenceEqual(data) &&
+            ReferenceEquals(wav, LexHextechAudio.GetReversedOrOriginal("smoke.wav", original)),
+            "Reversal changed the source or missed the cache");
+
+        var path = LexHextechAudio.Path(LexHextechAudio.XiangPiaoPiao);
+        var clip = ResourceLoader.Load<AudioStreamMP3>(path);
+        var reversed = (AudioStreamWav)LexHextechAudio.GetReversedOrOriginal(path, clip);
+        Require(Math.Abs(reversed.GetLength() - clip.GetLength()) < 0.01 && reversed.Data.Any(b => b != 0),
+            "Reversed XiangPiaoPiao.mp3 was silent or changed duration");
     }
 
     private static void CheckPoolCard<T>(string name, CardRarity rarity) where T : CardModel
@@ -145,6 +196,7 @@ internal static class RuntimeSmoke
         var context = new ThrowingPlayerChoiceContext();
         var owner = player.Creature;
         var combat = room.CombatState;
+        await VerifyRewind(context, player, room);
         var target = combat.HittableEnemies.First();
         var snake = combat.CreateCard<AngrySnakeBite>(player);
         await CardPileCmd.AddGeneratedCardToCombat(snake, PileType.Hand, player);
@@ -300,6 +352,75 @@ internal static class RuntimeSmoke
             $"Old Eight's Secret Burger healed {owner.CurrentHp - hpBeforeBurger} instead of {expectedHeal}");
     }
 
+    private static async Task VerifyRewind(PlayerChoiceContext context, Player player, CombatRoom room)
+    {
+        var combat = room.CombatState;
+        var owner = player.Creature;
+        var rune = (RewindNinjutsuRune)ModelDb.Relic<RewindNinjutsuRune>().ToMutable();
+        player.AddRelicInternal(rune);
+        await rune.BeforeCombatStart();
+        await rune.BeforeSideTurnStart(context, owner.Side, combat);
+        // Keep the fight alive through both Storm casts, then deliberately invalidate Monk Hand's target.
+        foreach (var enemy in combat.HittableEnemies)
+            await CreatureCmd.GainMaxHp(enemy, 200);
+        var target = combat.HittableEnemies.Last();
+        int initialBlock = owner.Block;
+        await LexKela.Set(player, 0);
+        var monk = combat.CreateCard<MonkHand>(player);
+        await CardCmd.AutoPlay(context, monk.CreateDupe(player), target);
+        Require(rune.DisplayAmount == 1 && owner.Block > initialBlock, "Scare-style dupe was not recorded at zero Kela");
+        var keptTarget = combat.HittableEnemies.First();
+        await CardCmd.AutoPlay(context, monk, keptTarget);
+
+        await LexKela.Set(player, 2);
+        var storm = combat.CreateCard<HolyLittleStorm>(player);
+        await CardCmd.AutoPlay(context, storm, null);
+        var history = CombatManager.Instance.History;
+        Require(history.CardPlaysStarted.Last().CardPlay.SecondaryResources().Value(LexKela.Id) == 2,
+            "Storm did not capture the original X");
+        await LexKela.Set(player, 0);
+        await rune.BeforeTurnEnd(context, target.Side);
+        Require(rune.DisplayAmount == 3 && rune.ShowCounter && rune.Status == RelicStatus.Active,
+            "Rewind lost a Ninjutsu or triggered on the wrong side");
+        await CreatureCmd.Kill(target);
+
+        int count = history.CardPlaysStarted.Count();
+        int energy = player.PlayerCombatState!.Energy;
+        int block = owner.Block;
+        await rune.BeforeTurnEnd(context, owner.Side);
+        var plays = history.CardPlaysStarted.Skip(count).Select(entry => entry.CardPlay).ToArray();
+        Require(plays.Length == 3 && plays[0].Card is HolyLittleStorm && plays[1].Card is MonkHand
+            && plays[1].Target == keptTarget && plays[2].Card is MonkHand
+            && plays.All(play => play.Card.IsDupe && play.IsAutoPlay && play.SecondaryResources().Activated("renShu")),
+            "Incorrect Rewind plays: " + string.Join(", ", plays.Select(p => p.Card.GetType().Name)));
+        Require(plays[0].SecondaryResources().Value(LexKela.Id) == 2 && LexKela.Get(player) == 0
+            && player.PlayerCombatState.Energy == energy, "Rewind lost X or spent resources");
+        Require(plays[2].Target is { IsAlive: true } live && combat.HittableEnemies.Contains(live) && owner.Block > block,
+            "Rewind did not retarget Monk Hand or activate its fixed-cost Ninjutsu");
+        Require(rune.DisplayAmount == 0 && !rune.ShowCounter && rune.Status == RelicStatus.Normal
+            && !LexHextechAudio.IsReversing && rune.ReplayX(plays[0].Card) == null, "Rewind leaked replay state");
+        await rune.BeforeCardPlayed(plays[0]);
+        await rune.BeforeTurnEnd(context, owner.Side);
+        Require(rune.DisplayAmount == 0 && history.CardPlaysStarted.Count() == count + 3, "Rewind recorded itself");
+
+        // WePeace blocks all further attacks, including auto-plays, so exercise it on a separate turn.
+        await rune.BeforeSideTurnStart(context, owner.Side, combat);
+        var peace = combat.CreateCard<WePeace>(player);
+        await CardCmd.AutoPlay(context, peace, null);
+        Require(rune.DisplayAmount == 1, "Rewind did not reopen next turn");
+        await rune.BeforeTurnEnd(context, owner.Side);
+        var dupe = history.CardPlaysStarted.Last().CardPlay.Card;
+        Require(dupe is WePeace && dupe.IsDupe && dupe.Pile == null && peace.Pile?.Type == PileType.Exhaust
+            && !PileType.Exhaust.GetPile(player).Cards.Contains(dupe), "Rewind left a WePeace dupe in Exhaust");
+        await rune.BeforeSideTurnStart(context, owner.Side, combat);
+        await rune.BeforeCardPlayed(plays[2]);
+        await rune.AfterCombatEnd(room);
+        Require(rune.DisplayAmount == 0, "Rewind carried recordings across combats");
+        await CreatureCmd.LoseBlock(context, owner, owner.Block - initialBlock, null);
+        await PowerCmd.Remove<WePeacePower>(owner);
+        await PowerCmd.Remove<IntangiblePower>(owner);
+    }
+
     private static async Task VerifyScience(SceneTree tree, Player player)
     {
         player.AddRelicInternal(ModelDb.Relic<FuelSavingRune>().ToMutable());
@@ -353,7 +474,8 @@ internal static class RuntimeSmoke
         Require(player.PlayerCombatState.Energy == energy, "Nested autoplay falsely triggered Repeater");
 
         var handPile = PileType.Hand.GetPile(player);
-        await CardPileCmd.Add(handPile.Cards.Take(2).ToArray(), PileType.Draw);
+        // Leave room for the generated Blade and both alternation draws.
+        await CardPileCmd.Add(handPile.Cards.Skip(5).ToArray(), PileType.Draw);
         var paidBlade = combat.CreateCard<ShadowBlade>(player);
         await CardPileCmd.AddGeneratedCardToCombat(paidBlade, PileType.Hand, player);
         Require(paidBlade.EnergyCost.GetWithModifiers(CostModifiers.All) > 0, "Blade was unexpectedly free before playing Hand");
@@ -372,7 +494,8 @@ internal static class RuntimeSmoke
             await rune.AfterCardPlayed(context, inner);
             Require(handPile.Cards.Count == handCount, "Nested Blade play took the outer alternation reward");
             await rune.AfterCardPlayed(context, outer);
-            Require(handPile.Cards.Count == handCount + 1, "Outer Blade play lost its alternation reward");
+            Require(handPile.Cards.Count == handCount + 1,
+                $"{rune.GetType().Name} lost its alternation reward (hand {handCount} to {handPile.Cards.Count})");
         }
 
         var x = combat.CreateCard<Whirlwind>(player);

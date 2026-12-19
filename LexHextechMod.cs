@@ -43,6 +43,7 @@ public static class LexHextechMod
         Register<RepeaterRune>(HextechRarityTier.Prismatic, 23, "RESOURCE");
         Register<InfinitePeaFormRune>(HextechRarityTier.Prismatic, 24, "COMPREHENSIVE");
         Register<ScareFormUpgradeRune>(HextechRarityTier.Prismatic, 25, "COMPREHENSIVE");
+        Register<RewindNinjutsuRune>(HextechRarityTier.Prismatic, 26, "COMPREHENSIVE");
         HextechRunesInterop.RegisterConfigSectionTitle(Id, "LEX_NINJA_HEXTECH_SOURCE_TITLE");
 
 #if HEXTECH_SMOKE_TEST

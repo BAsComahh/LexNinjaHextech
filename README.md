@@ -1,6 +1,8 @@
 # LexNinja Hextech
 
-Adds 25 LexNinja2-exclusive augments to Hextech Runes for Slay the Spire 2 v0.114.0. The mod includes ten Silver, eight Gold, and seven Prismatic augments, with Simplified Chinese and English localization and LexNinja2 SFX triggers.
+Adds 26 LexNinja2-exclusive augments to Hextech Runes for Slay the Spire 2 v0.114.0. The mod includes ten Silver, eight Gold, and eight Prismatic augments, with Simplified Chinese and English localization and LexNinja2 SFX triggers.
+
+**Reverse Ninjutsu** replays each card that triggered Ninjutsu this turn for free in reverse order, including auto-played cards. Replays preserve the original Kela X value and play short voice clips backwards.
 
 ## Install
 

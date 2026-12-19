@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using Godot;
 using HextechRunes;
 using LexNinja2.LexNinja2Code.Api;
 using MegaCrit.Sts2.Core.Commands;
@@ -37,6 +40,89 @@ internal static class LexHextechAudio
     internal static string Path(string fileName) => $"res://LexNinja2/audio/{fileName}";
 
     internal static void Play(string fileName) => NinjaAudio.Play(Path(fileName));
+
+    private static readonly AsyncLocal<int> ReverseDepth = new();
+    private static readonly Dictionary<(string Path, int MixRate), AudioStreamWav> Reversed = new();
+    private static readonly Queue<(string Path, int MixRate)> CacheOrder = new();
+
+    internal static bool IsReversing => ReverseDepth.Value > 0;
+
+    internal static IDisposable BeginReverseScope()
+    {
+        ReverseDepth.Value++;
+        return new ReverseScope();
+    }
+
+    private sealed class ReverseScope : IDisposable
+    {
+        public void Dispose() => ReverseDepth.Value--;
+    }
+
+    internal static AudioStream GetReversedOrOriginal(string path, AudioStream original)
+    {
+        if (original is null)
+            return original!;
+        double length = original.GetLength();
+        if (length is <= 0 or > 15)
+            return original;
+
+        int mixRate = (int)MathF.Round(AudioServer.GetMixRate());
+        if (mixRate <= 0)
+            return original;
+        var key = (path, mixRate);
+        if (Reversed.TryGetValue(key, out var cached))
+            return cached;
+
+        var data = ReverseFrames(original, length, mixRate);
+        if (data.Length == 0)
+            return original;
+
+        var reversed = new AudioStreamWav
+        {
+            Format = AudioStreamWav.FormatEnum.Format16Bits, Stereo = true, MixRate = mixRate,
+            LoopMode = AudioStreamWav.LoopModeEnum.Disabled, Data = data
+        };
+        if (Reversed.Count == 96)
+            Reversed.Remove(CacheOrder.Dequeue());
+        CacheOrder.Enqueue(key);
+        Reversed.Add(key, reversed);
+        return reversed;
+    }
+
+    private static byte[] ReverseFrames(AudioStream original, double length, int mixRate)
+    {
+        // Godot's mixer trims the last few WAV frames. Native stereo PCM needs no resampling.
+        if (original is AudioStreamWav { Stereo: true, Format: AudioStreamWav.FormatEnum.Format16Bits } wav
+            && wav.MixRate == mixRate)
+        {
+            var data = wav.Data;
+            MemoryMarshal.Cast<byte, int>(data).Reverse();
+            return data;
+        }
+
+        // Fill backwards by stereo frame, bounded even when the source loops natively.
+        int maxFrames = (int)Math.Ceiling(length * mixRate);
+        var bytes = new byte[maxFrames * 4];
+        int offset = bytes.Length;
+        using var playback = original.InstantiatePlayback();
+        playback.Start(0.0);
+        while (playback.IsPlaying() && offset > 0)
+        {
+            var frames = playback.MixAudio(1.0f, Math.Min(4096, offset / 4));
+            if (frames.Length == 0)
+                break;
+            foreach (var frame in frames)
+            {
+                offset -= 4;
+                BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(offset), Pcm16(frame.X));
+                BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(offset + 2), Pcm16(frame.Y));
+            }
+        }
+        playback.Stop();
+        return offset == 0 ? bytes : bytes[offset..];
+    }
+
+    private static short Pcm16(float sample) => (short)MathF.Round(Math.Clamp(sample, -1f, 1f) * short.MaxValue);
 }
 
 public abstract class LexHextechRelicBase : HextechRelicBase

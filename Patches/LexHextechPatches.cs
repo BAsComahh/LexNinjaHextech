@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using Godot;
 using HarmonyLib;
 using HextechRunes;
 using LexNinja2.LexNinja2Code.Api;
@@ -78,6 +79,8 @@ internal static class LexHextechPatches
         (SandWallMoveNext, null, null, nameof(IAmSandWall)),
         (Method(typeof(SecondaryResourcePaymentResolver), "ResolveLine"),
             nameof(FreeNinjutsuCard), nameof(InfiniteChakra), null),
+        (Method(typeof(NinjaAudio), "PlayInternal", [typeof(string), typeof(float), typeof(float), typeof(bool)]),
+            null, null, nameof(ReverseNinjaAudio)),
         (RuneVisibleInUi, null, nameof(EasterEggUiVisibility), null),
         (AccessTools.PropertyGetter(typeof(CardPoolModel), nameof(CardPoolModel.AllCards))
             ?? throw new MissingMemberException(nameof(CardPoolModel), nameof(CardPoolModel.AllCards)),
@@ -205,7 +208,8 @@ internal static class LexHextechPatches
             : CardPileCmd.AddGeneratedCardToCombat(card, pile, owner, position);
 
     private static IEnumerable<CodeInstruction> IAmSandWall(IEnumerable<CodeInstruction> instructions) =>
-        ReplaceCall(instructions, GainBlock, nameof(GainSandWallBlock), SandWallContext);
+        ReplaceCall(instructions, GainBlock, nameof(GainSandWallBlock),
+            new CodeInstruction(OpCodes.Ldarg_0), new CodeInstruction(OpCodes.Ldfld, SandWallContext));
 
     private static async Task<decimal> GainSandWallBlock(Creature creature, decimal amount, ValueProp props,
         CardPlay? play, bool fast, PlayerChoiceContext context)
@@ -236,11 +240,23 @@ internal static class LexHextechPatches
     private static void InfiniteChakra(Player player, CardModel card, SecondaryResourceDefinition definition,
         SecondaryResourcePlayUse use, ref SecondaryResourcePaymentLine __result)
     {
-        if (__result.Activated && IsNinjutsu(definition, use)
+        if (!IsNinjutsu(definition, use))
+            return;
+
+        if (use.Cost.CostsX && player.GetRelic<RewindNinjutsuRune>()?.ReplayX(card) is int recordedX)
+            __result = __result with { Activated = true, AmountToSpend = 0, Value = recordedX };
+        else if (__result.Activated
             && (player.GetRelic<InfiniteChakraRune>() is not null
                 || (NinjaHelper.IsHandRenShu(card) && player.GetRelic<ShakeHandsUpgradeRune>()?.HasFreeHandCharge == true)))
             __result = __result with { AmountToSpend = 0 };
     }
+
+    private static IEnumerable<CodeInstruction> ReverseNinjaAudio(IEnumerable<CodeInstruction> instructions) =>
+        ReplaceCall(instructions, Method(typeof(AudioStreamPlayer), "set_Stream", [typeof(AudioStream)]),
+            nameof(SetAudioStream), new CodeInstruction(OpCodes.Ldarg_0), new CodeInstruction(OpCodes.Ldarg_3));
+
+    private static void SetAudioStream(AudioStreamPlayer player, AudioStream stream, string path, bool loop) =>
+        player.Stream = LexHextechAudio.IsReversing && !loop ? LexHextechAudio.GetReversedOrOriginal(path, stream) : stream;
 
     private static void EasterEggUiVisibility(Type runeType, ref bool __result)
     {
@@ -261,7 +277,7 @@ internal static class LexHextechPatches
     }
 
     private static List<CodeInstruction> ReplaceCall(IEnumerable<CodeInstruction> instructions, MethodInfo original,
-        string replacement, FieldInfo? contextField = null)
+        string replacement, params CodeInstruction[] extraArgs)
     {
         var code = instructions.ToList();
         int index = code.FindIndex(instruction => instruction.Calls(original));
@@ -271,12 +287,11 @@ internal static class LexHextechPatches
         var instruction = code[index];
         instruction.opcode = OpCodes.Call;
         instruction.operand = Method(typeof(LexHextechPatches), replacement);
-        if (contextField is not null)
+        if (extraArgs.Length > 0)
         {
-            var loadState = new CodeInstruction(OpCodes.Ldarg_0);
-            loadState.labels.AddRange(instruction.labels);
+            extraArgs[0].labels.AddRange(instruction.labels);
             instruction.labels.Clear();
-            code.InsertRange(index, [loadState, new CodeInstruction(OpCodes.Ldfld, contextField)]);
+            code.InsertRange(index, extraArgs);
         }
         return code;
     }
