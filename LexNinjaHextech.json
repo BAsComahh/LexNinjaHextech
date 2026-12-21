@@ -3,7 +3,7 @@
   "name": "LexNinja Hextech",
   "author": "LexNinja Hextech",
   "description": "26 Hextech augments for LexNinja2.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "min_game_version": "0.114.0",
   "has_dll": true,
   "has_pck": true,

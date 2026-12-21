@@ -71,7 +71,7 @@ class PackageTest(unittest.TestCase):
     def test_manifest_and_standalone_binaries(self):
         manifest = json.loads((DIST / f"{MOD_ID}.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], MOD_ID)
-        self.assertEqual(manifest["version"], "1.2.0")
+        self.assertEqual(manifest["version"], "1.2.1")
         self.assertEqual(manifest["description"], f"{len(RUNES)} Hextech augments for LexNinja2.")
         self.assertEqual(manifest["min_game_version"], "0.114.0")
         self.assertTrue(manifest["has_dll"] and manifest["has_pck"] and manifest["affects_gameplay"])

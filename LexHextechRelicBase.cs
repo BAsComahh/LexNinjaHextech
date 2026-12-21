@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Factories;
+using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.CardPools;
 using LexCharacter = LexNinja2.LexNinja2Code.Character.LexNinja2;
@@ -55,38 +56,56 @@ internal static class LexHextechAudio
 
     private sealed class ReverseScope : IDisposable
     {
-        public void Dispose() => ReverseDepth.Value--;
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            if (ReverseDepth.Value > 0)
+                ReverseDepth.Value--;
+        }
     }
 
     internal static AudioStream GetReversedOrOriginal(string path, AudioStream original)
     {
         if (original is null)
             return original!;
-        double length = original.GetLength();
-        if (length is <= 0 or > 15)
-            return original;
 
-        int mixRate = (int)MathF.Round(AudioServer.GetMixRate());
-        if (mixRate <= 0)
-            return original;
-        var key = (path, mixRate);
-        if (Reversed.TryGetValue(key, out var cached))
-            return cached;
-
-        var data = ReverseFrames(original, length, mixRate);
-        if (data.Length == 0)
-            return original;
-
-        var reversed = new AudioStreamWav
+        try
         {
-            Format = AudioStreamWav.FormatEnum.Format16Bits, Stereo = true, MixRate = mixRate,
-            LoopMode = AudioStreamWav.LoopModeEnum.Disabled, Data = data
-        };
-        if (Reversed.Count == 96)
-            Reversed.Remove(CacheOrder.Dequeue());
-        CacheOrder.Enqueue(key);
-        Reversed.Add(key, reversed);
-        return reversed;
+            double length = original.GetLength();
+            if (length is <= 0 or > 15)
+                return original;
+
+            int mixRate = (int)MathF.Round(AudioServer.GetMixRate());
+            if (mixRate <= 0)
+                return original;
+            var key = (path, mixRate);
+            if (Reversed.TryGetValue(key, out var cached))
+                return cached;
+
+            var data = ReverseFrames(original, length, mixRate);
+            if (data.Length == 0)
+                return original;
+
+            var reversed = new AudioStreamWav
+            {
+                Format = AudioStreamWav.FormatEnum.Format16Bits, Stereo = true, MixRate = mixRate,
+                LoopMode = AudioStreamWav.LoopModeEnum.Disabled, Data = data
+            };
+            if (Reversed.Count == 96)
+                Reversed.Remove(CacheOrder.Dequeue());
+            CacheOrder.Enqueue(key);
+            Reversed.Add(key, reversed);
+            return reversed;
+        }
+        catch (Exception error)
+        {
+            Log.Warn($"[LexNinjaHextech] Reversed audio fallback for '{path}': {error.Message}");
+            return original;
+        }
     }
 
     private static byte[] ReverseFrames(AudioStream original, double length, int mixRate)
@@ -105,6 +124,8 @@ internal static class LexHextechAudio
         var bytes = new byte[maxFrames * 4];
         int offset = bytes.Length;
         using var playback = original.InstantiatePlayback();
+        if (playback is null)
+            return [];
         playback.Start(0.0);
         while (playback.IsPlaying() && offset > 0)
         {

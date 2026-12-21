@@ -17,6 +17,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.ValueProps;
@@ -67,6 +68,10 @@ internal static class LexHextechPatches
     internal static MethodInfo RuneVisibleInUi { get; } = Method(Catalog, "IsPlayerRuneTypeShownInUi", [typeof(Type)]);
     internal static MethodInfo RunePoolKey { get; } = Method(Catalog, "GetPlayerRunePoolKey", [typeof(RelicModel)]);
 
+    private static readonly MethodInfo? NinjaAudioPlayInternal =
+        AccessTools.DeclaredMethod(typeof(NinjaAudio), "PlayInternal",
+            [typeof(string), typeof(float), typeof(float), typeof(bool)]);
+
     private static readonly (MethodInfo Target, string? Prefix, string? Postfix, string? Transpiler)[] Bindings =
     [
         (MoveNext(typeof(ShakeShakeHands), "OnPlay"), null, null, nameof(ShakeHandsUpgrade)),
@@ -79,8 +84,6 @@ internal static class LexHextechPatches
         (SandWallMoveNext, null, null, nameof(IAmSandWall)),
         (Method(typeof(SecondaryResourcePaymentResolver), "ResolveLine"),
             nameof(FreeNinjutsuCard), nameof(InfiniteChakra), null),
-        (Method(typeof(NinjaAudio), "PlayInternal", [typeof(string), typeof(float), typeof(float), typeof(bool)]),
-            null, null, nameof(ReverseNinjaAudio)),
         (RuneVisibleInUi, null, nameof(EasterEggUiVisibility), null),
         (AccessTools.PropertyGetter(typeof(CardPoolModel), nameof(CardPoolModel.AllCards))
             ?? throw new MissingMemberException(nameof(CardPoolModel), nameof(CardPoolModel.AllCards)),
@@ -92,6 +95,20 @@ internal static class LexHextechPatches
         var harmony = new Harmony(LexHextechMod.Id);
         foreach (var (target, prefix, postfix, transpiler) in Bindings)
             harmony.Patch(target, PatchMethod(prefix), PatchMethod(postfix), PatchMethod(transpiler));
+
+        if (NinjaAudioPlayInternal is null)
+        {
+            Log.Warn("[LexNinjaHextech] NinjaAudio.PlayInternal not found; reversed voice playback disabled.");
+            return;
+        }
+        try
+        {
+            harmony.Patch(NinjaAudioPlayInternal, transpiler: PatchMethod(nameof(ReverseNinjaAudio)));
+        }
+        catch (Exception error)
+        {
+            Log.Warn($"[LexNinjaHextech] Reversed voice patch skipped: {error.Message}");
+        }
     }
 
 #if HEXTECH_SMOKE_TEST
@@ -100,7 +117,9 @@ internal static class LexHextechPatches
         var patches = Harmony.GetPatchInfo(binding.Target);
         return patches is not null && Matches(patches.Prefixes, binding.Prefix)
             && Matches(patches.Postfixes, binding.Postfix) && Matches(patches.Transpilers, binding.Transpiler);
-    });
+    }) && NinjaAudioPlayInternal is not null
+        && Harmony.GetPatchInfo(NinjaAudioPlayInternal) is { } audioPatches
+        && Matches(audioPatches.Transpilers, nameof(ReverseNinjaAudio));
 
     private static bool Matches(IEnumerable<Patch> patches, string? name) =>
         name is null || patches.Any(patch => patch.owner == LexHextechMod.Id && patch.PatchMethod.Name == name);
@@ -255,8 +274,23 @@ internal static class LexHextechPatches
         ReplaceCall(instructions, Method(typeof(AudioStreamPlayer), "set_Stream", [typeof(AudioStream)]),
             nameof(SetAudioStream), new CodeInstruction(OpCodes.Ldarg_0), new CodeInstruction(OpCodes.Ldarg_3));
 
-    private static void SetAudioStream(AudioStreamPlayer player, AudioStream stream, string path, bool loop) =>
-        player.Stream = LexHextechAudio.IsReversing && !loop ? LexHextechAudio.GetReversedOrOriginal(path, stream) : stream;
+    private static void SetAudioStream(AudioStreamPlayer player, AudioStream stream, string path, bool loop)
+    {
+        var selected = stream;
+        if (LexHextechAudio.IsReversing && !loop)
+        {
+            try
+            {
+                selected = LexHextechAudio.GetReversedOrOriginal(path, stream);
+            }
+            catch (Exception error)
+            {
+                Log.Warn($"[LexNinjaHextech] Reversed audio error for '{path}': {error.Message}");
+                selected = stream;
+            }
+        }
+        player.Stream = selected;
+    }
 
     private static void EasterEggUiVisibility(Type runeType, ref bool __result)
     {
